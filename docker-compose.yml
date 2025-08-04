@@ -1,0 +1,15 @@
+version: "3.8"
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rdiff-web
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./app:/app
+      - ./data/source:/app/source
+      - ./data/backup:/app/backup
+      - ./data/restore:/app/restore
+      - ./data/jobs:/app/jobs

@@ -1,0 +1,16 @@
+/* Override AdminLTE colors to SUU red */
+.main-header.navbar {
+  background-color: #9e1b32 !important;
+}
+.brand-link {
+  background-color: #9e1b32 !important;
+  color: white !important;
+}
+.btn-success {
+  background-color: #9e1b32 !important;
+  border-color: #9e1b32 !important;
+}
+.btn-primary {
+  background-color: #9e1b32 !important;
+  border-color: #9e1b32 !important;
+}

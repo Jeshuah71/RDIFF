@@ -1,135 +1,185 @@
+# app/main.py
+
 import os
+import subprocess
+import base64
+from datetime import datetime
+
 from flask import (
-    Flask, render_template, request,
-    jsonify, send_file, redirect, url_for
+    Flask,
+    render_template,
+    request,
+    jsonify,
+    redirect,
+    url_for
+)
+from flask_login import (
+    LoginManager,
+    UserMixin,
+    login_required,
+    login_user,
+    logout_user,
+    current_user
 )
 from flask_cors import CORS
-from flask_login import (
-    login_required, login_user,
-    logout_user, current_user
+
+# -----------------------------------------------------------------------------
+# App & CORS Setup
+# -----------------------------------------------------------------------------
+app = Flask(
+    __name__,
+    static_folder='static',
+    template_folder='templates'
 )
-from modules import backup_mode, job_tasks
-from modules.auth import init_auth, User, USERS
-
-app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "super-secret-key")
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'super-secret-key')
 CORS(app)
-init_auth(app)
 
-# Ensure our dirs exist
-SRC = "/app/source"
-BK  = "/app/backup"
-RS  = "/app/restore"
-JB  = "/app/jobs"
-backup_mode.ensure_dirs(SRC, BK, RS, JB)
+# -----------------------------------------------------------------------------
+# Flask-Login Setup
+# -----------------------------------------------------------------------------
+login_manager = LoginManager()
+login_manager.login_view = 'login'
+login_manager.init_app(app)
 
-@app.route("/login", methods=["GET", "POST"])
+# Simple in-memory User class; replace/load from your user store as needed
+class User(UserMixin):
+    def __init__(self, user_id):
+        self.id = user_id
+
+@login_manager.user_loader
+def load_user(user_id):
+    # TODO: Replace this with real user lookup (database, file, etc.)
+    return User(user_id)
+
+@app.route('/login', methods=['GET', 'POST'])
 def login():
-    if current_user.is_authenticated:
-        return redirect(url_for('index'))
-    error = None
-    if request.method == "POST":
-        username = request.form.get("username")
-        password = request.form.get("password")
-        if username in USERS and USERS[username] == password:
-            login_user(User(username))
+    if request.method == 'POST':
+        username = request.form.get('username')
+        password = request.form.get('password')
+        # TODO: Replace with real authentication
+        if username == 'admin' and password == 'password':
+            user = User(username)
+            login_user(user)
             next_page = request.args.get('next') or url_for('index')
             return redirect(next_page)
-        error = "Invalid credentials"
-    return render_template("login.html", error=error)
+        return render_template('login.html', error='Invalid credentials')
+    return render_template('login.html')
 
-@app.route("/logout")
+@app.route('/logout')
 @login_required
 def logout():
     logout_user()
-    return redirect(url_for("login"))
+    return redirect(url_for('login'))
 
-@app.route("/")
+# -----------------------------------------------------------------------------
+# UI Route
+# -----------------------------------------------------------------------------
+@app.route('/')
 @login_required
 def index():
-    return render_template("index.html")
+    return render_template('index.html')
 
-@app.route("/api/snapshots")
+# -----------------------------------------------------------------------------
+# API: List Snapshots
+# -----------------------------------------------------------------------------
+@app.route('/api/snapshots', methods=['GET'])
 @login_required
 def api_snapshots():
-    snaps = backup_mode.list_snapshots(BK)
-    return jsonify([
-        {"id": s, "text": s.replace("T"," ").replace("Z","")}
-        for s in snaps
+    base_dir = 'snapshots'
+    if not os.path.isdir(base_dir):
+        os.makedirs(base_dir, exist_ok=True)
+
+    snaps = sorted([
+        name for name in os.listdir(base_dir)
+        if os.path.isdir(os.path.join(base_dir, name))
     ])
+    return jsonify({'snapshots': snaps}), 200
 
-@app.route("/api/files/<snapshot>")
+# -----------------------------------------------------------------------------
+# API: Create Backup
+# -----------------------------------------------------------------------------
+@app.route('/api/backup', methods=['POST'])
 @login_required
-def api_files(snapshot):
-    files = backup_mode.list_files_in_snapshot(BK, snapshot)
-    return jsonify(files)
+def api_backup():
+    data = request.get_json(force=True)
+    source = data.get('source')
+    if not source:
+        return jsonify({'error': 'Missing "source" parameter'}), 400
 
-@app.route("/api/backup", methods=["POST"])
-@login_required
-def api_run_job():
-    cfg = request.get_json() or {}
-    try:
-        out = backup_mode.backup_file(
-            cfg["source"], cfg["destination"],
-            options=cfg.get("options"),
-            ssh_key=cfg.get("ssh_key")
-        )
-        return jsonify({"success": True, "output": out})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+    snap_name = f'snapshot_{timestamp}'
+    dest_dir = os.path.join('snapshots', snap_name)
+    os.makedirs(dest_dir, exist_ok=True)
 
-@app.route("/api/restore", methods=["POST"])
+    cmd = ['rdiff-backup', source, dest_dir]
+    result = subprocess.run(cmd, capture_output=True)
+    if result.returncode != 0:
+        return jsonify({
+            'error': 'Backup failed',
+            'stderr': result.stderr.decode()
+        }), 500
+
+    return jsonify({'snapshot': snap_name}), 200
+
+# -----------------------------------------------------------------------------
+# API: Restore Backup
+# -----------------------------------------------------------------------------
+@app.route('/api/restore', methods=['POST'])
 @login_required
 def api_restore():
-    data = request.get_json() or {}
-    files    = data.get("files", [])
-    snapshot = data.get("snapshot", "now")
-    try:
-        restored = backup_mode.restore_files(files, BK, RS, snapshot=snapshot)
-        return jsonify({"success": True, "restored": restored})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    data = request.get_json(force=True)
+    snap = data.get('snapshot')
+    if not snap:
+        return jsonify({'error': 'Missing "snapshot" parameter'}), 400
 
-@app.route("/api/preview", methods=["POST"])
+    src_dir = os.path.join('snapshots', snap)
+    if not os.path.isdir(src_dir):
+        return jsonify({'error': f'Snapshot "{snap}" not found'}), 404
+
+    restore_dir = f'restore_{snap}'
+    os.makedirs(restore_dir, exist_ok=True)
+
+    cmd = ['rdiff-backup', '-r', 'now', src_dir, restore_dir]
+    result = subprocess.run(cmd, capture_output=True)
+    if result.returncode != 0:
+        return jsonify({
+            'error': 'Restore failed',
+            'stderr': result.stderr.decode()
+        }), 500
+
+    return jsonify({'restore_dir': restore_dir}), 200
+
+# -----------------------------------------------------------------------------
+# API: Preview Single File
+# -----------------------------------------------------------------------------
+@app.route('/api/preview', methods=['POST'])
 @login_required
 def api_preview():
-    data     = request.get_json() or {}
-    snap     = data.get("snapshot")
-    filename = data.get("filename")
-    filepath = os.path.join(f"restore_{snap}", filename)
-    content  = backup_mode.preview_file(RS, filepath)
-    return jsonify({"content": content})
+    data = request.get_json(force=True)
+    snap = data.get('snapshot')
+    path = data.get('path')
+    if not snap or path is None:
+        return jsonify({'error': 'Missing "snapshot" or "path" parameter'}), 400
 
-@app.route("/api/download")
-@login_required
-def api_download():
-    snap     = request.args.get("snapshot")
-    filename = request.args.get("file")
-    full     = os.path.join(RS, f"restore_{snap}", filename)
-    if os.path.exists(full):
-        return send_file(full, as_attachment=True)
-    return "Not found", 404
+    preview_dir = f'restore_{snap}'
+    filepath = os.path.join(preview_dir, path)
+    if not os.path.isfile(filepath):
+        return jsonify({'error': 'File not found', 'path': filepath}), 404
 
-@app.route("/api/jobs", methods=["GET"])
-@login_required
-def api_jobs():
-    return jsonify(job_tasks.list_jobs())
+    with open(filepath, 'rb') as f:
+        raw = f.read()
+    b64 = base64.b64encode(raw).decode('utf-8')
 
-@app.route("/api/jobs", methods=["POST"])
-@login_required
-def api_create_job():
-    cfg = request.get_json() or {}
-    job = job_tasks.create_job(cfg)
-    return jsonify(job), 201
+    return jsonify({
+        'content': b64,
+        'filename': os.path.basename(path)
+    }), 200
 
-@app.route("/api/jobs/<job_id>", methods=["DELETE"])
-@login_required
-def api_delete_job(job_id):
-    try:
-        job_tasks.delete_job(job_id)
-        return "", 204
-    except Exception as e:
-        return jsonify({"error": str(e)}), 404
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+# -----------------------------------------------------------------------------
+# Run Server
+# -----------------------------------------------------------------------------
+if __name__ == '__main__':
+    app.run(
+        host='0.0.0.0',
+        port=int(os.environ.get('PORT', 5000))
+    )

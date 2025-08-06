@@ -14,10 +14,10 @@
     rel="stylesheet"
     href="https://cdn.jsdelivr.net/npm/admin-lte@3.2/dist/css/adminlte.min.css"
   />
-  <!-- jsTree CSS (local) -->
+  <!-- jsTree CSS (CDN) -->
   <link
     rel="stylesheet"
-    href="{{ url_for('static', filename='jstree/themes/default/style.min.css') }}"
+    href="https://cdn.jsdelivr.net/npm/jstree/dist/themes/default/style.min.css"
   />
   <!-- Your overrides (must come last) -->
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -35,7 +35,7 @@
       </li>
     </ul>
     <ul class="navbar-nav ml-auto">
-      <li class="nav-item"><span class="nav-link">User</span></li>
+      <li class="nav-item"><span class="nav-link">{{ current_user.id }}</span></li>
       <li class="nav-item">
         <a class="nav-link" href="{{ url_for('logout') }}">
           <i class="fas fa-sign-out-alt"></i>
@@ -57,19 +57,19 @@
           data-widget="treeview"
         >
           <li class="nav-item">
-            <a href="#" class="nav-link">
+            <a href="#" class="nav-link" id="nav-dashboard">
               <i class="nav-icon fas fa-tachometer-alt"></i>
               <p>Dashboard</p>
             </a>
           </li>
           <li class="nav-item">
-            <a href="#" class="nav-link">
+            <a href="#" class="nav-link" id="nav-snapshots">
               <i class="nav-icon fas fa-folder-open"></i>
               <p>Snapshots</p>
             </a>
           </li>
           <li class="nav-item">
-            <a href="#" class="nav-link">
+            <a href="#" class="nav-link" id="nav-jobs">
               <i class="nav-icon fas fa-tasks"></i>
               <p>Jobs</p>
             </a>
@@ -81,10 +81,35 @@
 
   <!-- Content Wrapper -->
   <div class="content-wrapper">
-    <section class="content-header px-3">
+
+    <!-- Dashboard / Backup Job Form -->
+    <section class="content-header px-3" id="section-dashboard">
+      <h1>Dashboard</h1>
+    </section>
+    <section class="content px-3" id="section-dashboard-content">
+      <div class="card card-outline card-info">
+        <div class="card-header">
+          <h3 class="card-title">Run a Backup Job</h3>
+        </div>
+        <div class="card-body">
+          <div class="form-group">
+            <label for="src">Source path inside container:</label>
+            <input
+              id="src"
+              class="form-control"
+              value="/app/source"
+            />
+          </div>
+          <button id="runJob" class="btn btn-primary">Run Backup</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Snapshots / Tree and Files -->
+    <section class="content-header px-3 d-none" id="section-snapshots">
       <h1>Snapshot Catalog</h1>
     </section>
-    <section class="content px-3">
+    <section class="content px-3 d-none" id="section-snapshots-content">
       <div class="row">
         <!-- TREE -->
         <div class="col-md-4">
@@ -145,17 +170,64 @@
         </div>
       </div>
     </section>
+
+    <!-- Jobs (if en el futuro quieres una lista de jobs) -->
+    <section class="content-header px-3 d-none" id="section-jobs">
+      <h1>Jobs</h1>
+      <p>(Coming soon…)</p>
+    </section>
+
   </div>
+  <!-- /.content-wrapper -->
 
 </div>
+<!-- /.wrapper -->
 
 <!-- jQuery -->
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-<!-- jsTree (local) -->
-<script src="{{ url_for('static', filename='jstree/jstree.min.js') }}"></script>
+<!-- jsTree (CDN) -->
+<script src="https://cdn.jsdelivr.net/npm/jstree/dist/jstree.min.js"></script>
 <!-- AdminLTE JS -->
 <script src="https://cdn.jsdelivr.net/npm/admin-lte@3.2/dist/js/adminlte.min.js"></script>
 <!-- Your JS -->
 <script src="{{ url_for('static', filename='app.js') }}"></script>
+
+<script>
+// Navegación entre secciones
+$('#nav-dashboard').click(e => {
+  e.preventDefault();
+  $('[id^="section-"]').addClass('d-none');
+  $('#section-dashboard, #section-dashboard-content').removeClass('d-none');
+});
+$('#nav-snapshots').click(e => {
+  e.preventDefault();
+  $('[id^="section-"]').addClass('d-none');
+  $('#section-snapshots, #section-snapshots-content').removeClass('d-none');
+  loadSnapshots();
+});
+$('#nav-jobs').click(e => {
+  e.preventDefault();
+  $('[id^="section-"]').addClass('d-none');
+  $('#section-jobs').removeClass('d-none');
+});
+
+// Backup Job button
+document.getElementById('runJob').onclick = async () => {
+  const src = document.getElementById('src').value;
+  const res = await fetch('/api/backup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: src })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    return alert('Error: ' + (data.error || JSON.stringify(data)));
+  }
+  alert('Created snapshot: ' + data.snapshot);
+};
+
+// Inicializa en Dashboard
+$('#nav-dashboard').trigger('click');
+</script>
 </body>
 </html>

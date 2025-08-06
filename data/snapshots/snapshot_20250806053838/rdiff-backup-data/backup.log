@@ -1,0 +1,1 @@
+NOTE: Extended attributes not supported by filesystem at path /app/source due to exception '[Errno 95] Operation not supported'

@@ -1,4 +1,4 @@
-version: "3.8"
+# docker-compose.yml
 services:
   web:
     build:
@@ -6,10 +6,20 @@ services:
       dockerfile: Dockerfile
     container_name: rdiff-web
     ports:
-      - "5000:5000"
+      - "5001:5000"
     volumes:
+      # → your application code (so you can hack in-app code live)
       - ./app:/app
+
+      # → your data “to be backed up”
       - ./data/source:/app/source
-      - ./data/backup:/app/backup
+
+      # → persist the snapshots the app writes to ./snapshots
+      - ./data/snapshots:/app/snapshots
+
+      # → persist the “restore” output 
+      #   note: the code will write folders named restore_<snapshot>
       - ./data/restore:/app/restore
+
+      # (optional) if you want a place for “jobs” definitions down the road
       - ./data/jobs:/app/jobs

@@ -1,0 +1,2 @@
+NOTE: Extended attributes not supported by filesystem at path /app/source due to exception '[Errno 95] Operation not supported'
+NOTE: Could not determine case sensitivity of source directory /app/source because we can't find any files with letters in them. It will be treated as case sensitive: unnecessary but harmless quoting of capital letters might happen if the target repository is case insensitive
